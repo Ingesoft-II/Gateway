@@ -1,6 +1,8 @@
 package com.killerprotocol.gateway.config;
 
 import com.killerprotocol.gateway.error.ProblemErrorHandler;
+import com.killerprotocol.gateway.filter.IdentityHeadersFilter;
+import com.killerprotocol.gateway.filter.RequestIdFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,6 +14,7 @@ import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.ServerAuthenticationEntryPoint;
+import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import reactor.core.publisher.Mono;
 
 @Configuration
@@ -40,7 +43,10 @@ public class SecurityConfig {
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .authenticationEntryPoint(problemAuthenticationEntryPoint())
-                        .jwt(Customizer.withDefaults()));
+                        .jwt(Customizer.withDefaults()))
+                .addFilterBefore(new RequestIdFilter(), SecurityWebFiltersOrder.FIRST)
+                .addFilterAfter(new IdentityHeadersFilter(),
+                        SecurityWebFiltersOrder.AUTHORIZATION);
         return http.build();
     }
 
