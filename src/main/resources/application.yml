@@ -61,6 +61,16 @@ gateway:
       - /api/v1/shop/**
       - /api/v1/moderation/**
       - /actuator/health
+    bloqueadas:
+      - /internal/**
+      - /api/v1/players/**
+      - /api/v1/servers/**
+      - /api/v1/anticheat/**
+      - /api/v1/sim/**
+      - /.well-known/**
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /actuator/**
 
 server:
   port: 8079

@@ -17,13 +17,24 @@ Valida el JWT, inyecta la identidad como headers, enruta por lista blanca
 ## Cómo ejecutar y probar
 
 ```bash
-./mvnw verify                                # compilación y pruebas
+./mvnw clean verify                          
 ./mvnw spring-boot:run                       # arranca en http://localhost:8079
-curl http://localhost:8079/actuator/health   # → {"status":"UP"}
+curl http://localhost:8079/actuator/health
 ```
 
-## Estado
+## Estructura
 
-- `PROGRESS.md`: memoria entre sesiones (hitos H1.1–H1.8 del plan P01).
-- `docs/PLAN.md`: plan vendorizado (P01).
-- `contracts/`: contratos comunes vendorizados (solo lectura).
+```
+src/main/java/com/killerprotocol/gateway/
+├── GatewayApplication.java
+├── config/       SecurityConfig, RequestIdFilterConfig, RutasBlancasProperties
+├── filter/       RequestIdFilter, IdentityHeadersFilter, BlockInternalFilter
+└── error/        ProblemErrorHandler
+src/main/resources/application.yml   # rutas y lista blanca estricta
+```
+
+| Filtro | Orden | Qué hace |
+|---|---|---|
+| `RequestIdFilter` | `HIGHEST_PRECEDENCE` | Reusa o genera `X-Request-Id`; lo propaga y lo devuelve. |
+| `BlockInternalFilter` | `HIGHEST_PRECEDENCE + 10` | Lista blanca estricta: 404 para todo lo que no esté en `gateway.whitelist.rutas`, `/internal/**` y `/actuator/**` (salvo health). |
+| `IdentityHeadersFilter` | tras autorizar | Borra `X-Player-Id`, `X-Player-Roles` y `X-Internal-Token` del cliente e inyecta la identidad del JWT. |
