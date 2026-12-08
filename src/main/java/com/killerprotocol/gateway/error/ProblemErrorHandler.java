@@ -12,6 +12,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpResponse;
@@ -27,7 +28,7 @@ import reactor.core.publisher.Mono;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ProblemErrorHandler implements ErrorWebExceptionHandler {
 
-    private final ObjectMapper objectMapper = JsonMapper.builder()
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder()
             .serializationInclusion(JsonInclude.Include.NON_NULL)
             .build();
 
@@ -37,22 +38,25 @@ public class ProblemErrorHandler implements ErrorWebExceptionHandler {
     }
 
     public static Mono<Void> escribir(ServerWebExchange exchange, HttpStatus status) {
+        return escribir(exchange, status, problemDetail(status, exchange), null);
+    }
+
+    public static Mono<Void> escribir(ServerWebExchange exchange, HttpStatus status, ProblemDetail problem,
+                                      org.springframework.http.HttpHeaders cabeceras) {
         ServerHttpResponse response = exchange.getResponse();
         if (response.isCommitted()) {
             return Mono.empty();
         }
 
-        ProblemDetail problem = problemDetail(status, exchange);
-
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        if (cabeceras != null) {
+            cabeceras.forEach((nombre, valores) -> response.getHeaders().put(nombre, valores));
+        }
 
         byte[] body;
         try {
-            body = JsonMapper.builder()
-                    .serializationInclusion(JsonInclude.Include.NON_NULL)
-                    .build()
-                    .writeValueAsBytes(problem);
+            body = OBJECT_MAPPER.writeValueAsBytes(problem);
         } catch (JsonProcessingException e) {
             body = ("{\"status\":" + status.value() + "}").getBytes(StandardCharsets.UTF_8);
         }

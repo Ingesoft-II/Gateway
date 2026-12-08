@@ -7,6 +7,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
@@ -25,9 +26,7 @@ public class IdentityHeadersFilter implements WebFilter {
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         ServerWebExchange.Builder exchangeBuilder = exchange.mutate();
         var request = exchange.getRequest().mutate();
-        for (String header : HEADERS_SENSIBLES) {
-            request.headers(h -> h.remove(header));
-        }
+        eliminarHeadersSensibles(request);
 
         return ReactiveSecurityContextHolder.getContext()
                 .map(SecurityContext::getAuthentication)
@@ -46,6 +45,12 @@ public class IdentityHeadersFilter implements WebFilter {
                 .switchIfEmpty(Mono.defer(() -> {
                     return chain.filter(exchangeBuilder.request(request.build()).build());
                 }));
+    }
+
+    private static void eliminarHeadersSensibles(ServerHttpRequest.Builder request) {
+        for (String header : HEADERS_SENSIBLES) {
+            request.headers(h -> h.remove(header));
+        }
     }
 
     private static List<String> extraerRoles(JwtAuthenticationToken jwtAuth) {

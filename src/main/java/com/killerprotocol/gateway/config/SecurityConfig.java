@@ -1,8 +1,12 @@
 package com.killerprotocol.gateway.config;
 
 import com.killerprotocol.gateway.error.ProblemErrorHandler;
+import com.killerprotocol.gateway.filter.CubetasTokens;
 import com.killerprotocol.gateway.filter.IdentityHeadersFilter;
+import com.killerprotocol.gateway.filter.LimiteRutas;
+import com.killerprotocol.gateway.filter.RateLimitFilter;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -18,6 +22,7 @@ import reactor.core.publisher.Mono;
 
 @Configuration
 @EnableWebFluxSecurity
+@EnableConfigurationProperties(RateLimitProperties.class)
 public class SecurityConfig {
 
     private static final String[] RUTAS_PUBLICAS = {
@@ -31,7 +36,10 @@ public class SecurityConfig {
     private String jwksUri;
 
     @Bean
-    public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
+    public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http,
+                                                         RateLimitProperties rateLimit,
+                                                         CubetasTokens cubetas,
+                                                         RutasBlancasProperties rutasBlancas) {
         http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
@@ -44,6 +52,9 @@ public class SecurityConfig {
                         .authenticationEntryPoint(problemAuthenticationEntryPoint())
                         .jwt(Customizer.withDefaults()))
                 .addFilterAfter(new IdentityHeadersFilter(),
+                        SecurityWebFiltersOrder.AUTHORIZATION)
+                .addFilterAfter(new RateLimitFilter(rateLimit, cubetas,
+                                new LimiteRutas(rateLimit.rutasCerradas()), rutasBlancas),
                         SecurityWebFiltersOrder.AUTHORIZATION);
         return http.build();
     }

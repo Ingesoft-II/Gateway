@@ -48,6 +48,15 @@ spring:
                 - Path=/api/v1/moderation/**
 
 gateway:
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    solicitudes-general: ${RATE_LIMIT_GENERAL:120}
+    solicitudes-auth: ${RATE_LIMIT_AUTH:10}
+    ventana-segundos: ${RATE_LIMIT_WINDOW_SEC:60}
+    rutas-cerradas:
+      - /api/v1/auth/**
+    max-claves: ${RATE_LIMIT_MAX_KEYS:10000}
+    limpiar-cada-segundos: 600
   whitelist:
     rutas:
       - /api/v1/auth/google
