@@ -14,7 +14,10 @@ import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
@@ -30,39 +33,56 @@ public class ProblemErrorHandler implements ErrorWebExceptionHandler {
 
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
-        if (exchange.getResponse().isCommitted()) {
-            return Mono.error(ex);
+        return escribir(exchange, resolveStatus(ex));
+    }
+
+    public static Mono<Void> escribir(ServerWebExchange exchange, HttpStatus status) {
+        ServerHttpResponse response = exchange.getResponse();
+        if (response.isCommitted()) {
+            return Mono.empty();
         }
 
-        HttpStatus status = resolveStatus(ex);
+        ProblemDetail problem = problemDetail(status, exchange);
 
-        ProblemDetail problem = ProblemDetail.forStatus(status);
-        problem.setTitle(titleFor(status));
-        problem.setDetail(detailFor(status));
-        problem.setInstance(URI.create(exchange.getRequest().getURI().getRawPath()));
-
-        exchange.getResponse().setStatusCode(status);
-        exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        response.setStatusCode(status);
+        response.getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
 
         byte[] body;
         try {
-            body = objectMapper.writeValueAsBytes(problem);
+            body = JsonMapper.builder()
+                    .serializationInclusion(JsonInclude.Include.NON_NULL)
+                    .build()
+                    .writeValueAsBytes(problem);
         } catch (JsonProcessingException e) {
             body = ("{\"status\":" + status.value() + "}").getBytes(StandardCharsets.UTF_8);
         }
 
         DataBuffer buffer = new DefaultDataBufferFactory().wrap(body);
-        return exchange.getResponse().writeWith(Mono.just(buffer));
+        return response.writeWith(Mono.just(buffer));
+    }
+
+    public static ProblemDetail problemDetail(HttpStatus status, ServerWebExchange exchange) {
+        ProblemDetail problem = ProblemDetail.forStatus(status);
+        problem.setTitle(titleFor(status));
+        problem.setDetail(detailFor(status));
+        problem.setInstance(URI.create(exchange.getRequest().getURI().getRawPath()));
+        return problem;
     }
 
     private HttpStatus resolveStatus(Throwable ex) {
         if (ex instanceof ResponseStatusException rse) {
             return HttpStatus.valueOf(rse.getStatusCode().value());
         }
+        if (ex instanceof AuthenticationException) {
+            return HttpStatus.UNAUTHORIZED;
+        }
+        if (ex instanceof AccessDeniedException) {
+            return HttpStatus.FORBIDDEN;
+        }
         return HttpStatus.INTERNAL_SERVER_ERROR;
     }
 
-    private String titleFor(HttpStatus status) {
+    private static String titleFor(HttpStatus status) {
         return switch (status) {
             case BAD_REQUEST -> "Solicitud inválida";
             case UNAUTHORIZED -> "No autenticado";
@@ -78,7 +98,7 @@ public class ProblemErrorHandler implements ErrorWebExceptionHandler {
         };
     }
 
-    private String detailFor(HttpStatus status) {
+    private static String detailFor(HttpStatus status) {
         return switch (status) {
             case BAD_REQUEST -> "La solicitud no pasó la validación";
             case UNAUTHORIZED -> "Se requiere una identidad válida";
