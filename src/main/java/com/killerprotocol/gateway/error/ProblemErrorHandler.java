@@ -2,6 +2,7 @@ package com.killerprotocol.gateway.error;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeoutException;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -83,7 +84,18 @@ public class ProblemErrorHandler implements ErrorWebExceptionHandler {
         if (ex instanceof AccessDeniedException) {
             return HttpStatus.FORBIDDEN;
         }
+        if (esTimeoutDelDestino(ex)) {
+            return HttpStatus.GATEWAY_TIMEOUT;
+        }
         return HttpStatus.INTERNAL_SERVER_ERROR;
+    }
+
+    private static boolean esTimeoutDelDestino(Throwable ex) {
+        if (ex instanceof TimeoutException) {
+            return true;
+        }
+        Throwable causa = ex.getCause();
+        return causa != null && causa != ex && esTimeoutDelDestino(causa);
     }
 
     private static String titleFor(HttpStatus status) {
