@@ -1,9 +1,7 @@
 # Gateway
 
-API Gateway de *Killer Protocol* (plan P01): punto único de entrada del cliente.
-Valida el JWT, inyecta la identidad como headers, enruta por lista blanca
-(`contracts/01-CONTRATOS-COMUNES.md` §4), protege y traduce errores a
-`application/problem+json`. **Sin lógica de negocio ni base de datos.**
+API Gateway de *Killer Protocol*: punto único de entrada del cliente.
+Valida el JWT, inyecta la identidad como headers, enruta por lista blanca, protege y traduce errores a `application/problem+json`. **Sin lógica de negocio ni base de datos.**
 
 - Puerto: **8079**
 - Paquete: `com.killerprotocol.gateway`
@@ -33,7 +31,7 @@ src/main/java/com/killerprotocol/gateway/
 ├── filter/       RequestIdFilter, IdentityHeadersFilter, BlockInternalFilter,
 │                 RateLimitFilter, TimeoutFilter, CubetasTokens, LimiteRutas
 └── error/        ProblemErrorHandler, FallbackController
-src/main/resources/application.yml   # rutas, lista blanca estricta, CORS, límite de uso, resiliencia
+src/main/resources/application.yml
 ```
 
 | Filtro | Orden | Qué hace |
@@ -45,12 +43,47 @@ src/main/resources/application.yml   # rutas, lista blanca estricta, CORS, lími
 | `IdentityHeadersFilter` | tras autorizar | Borra `X-Player-Id`, `X-Player-Roles` y `X-Internal-Token` del cliente e inyecta la identidad del JWT. |
 | `RateLimitFilter` | tras autorizar | Cubeta de tokens por clave: 120/min general y 10/min en `/api/v1/auth/**`; 429 con `Retry-After`. |
 
+## Docker
+
+La imagen sigue la plantilla de servicios de `Platform`: etapa de build
+con `eclipse-temurin:21-jdk`, etapa final con `eclipse-temurin:21-jre`,
+usuario no root y `HEALTHCHECK` contra `/actuator/health`.
+
+### Despliegue con docker compose (recomendado)
+
+El despliegue usa un archivo de **secretos** `env.properties` que [`docker-entrypoint.sh`](docker-entrypoint.sh)
+exporta como variables de entorno al arrancar, igual que el microservicio de
+Cuentas.
+
+```bash
+# 1. Crea la plantilla de secretos a partir del ejemplo y ajústala.
+copy env.properties.example env.properties    # Windows
+# cp env.properties.example env.properties     # Linux/macOS
+
+# 2. Crea la red compartida con Cuentas (solo la primera vez).
+docker network create accounts-microservice_default
+
+# 3. Construye y levanta.
+docker compose up -d --build
+
+# 4. Verifica.
+curl http://localhost:8080/actuator/health      # {"status":"UP"}
+```
+
+El compose une el contenedor a la red `accounts-microservice_default` para
+resolver `cuentas` por nombre; las variables van en `env.properties`
+(`JWKS_URI`, `CUENTAS_URI`, `CORS_ORIGINS`, `RATE_LIMIT_*`, etc.).
+
+La imagen se publica en `ghcr.io/ingesoft-ii/gateway` con el flujo
+[`.github/workflows/docker.yml`](.github/workflows/docker.yml) (push a `main`
+→ `latest` + `sha-<corto>`; etiquetas `v*` → versión).
+
 ## Configuración por variable de entorno
 
 | Variable | Uso | Valor por defecto |
 |---|---|---|
 | `JWKS_URI` | JWKS de Cuentas (validación del JWT) | `http://localhost:8081/.well-known/jwks.json` |
-| `CORS_ORIGINS` | Orígenes permitidos (01 §4) | `http://localhost:5173` |
+| `CORS_ORIGINS` | Orígenes permitidos | `http://localhost:5173` |
 | `CUENTAS_URI`, `MATCHMAKING_URI`, `PROGRESO_URI`, `TIENDA_URI`, `MODERACION_URI` | Destinos del enrutado | puertos 8081–8085 |
 | `GATEWAY_TIMEOUT` | Tiempo máximo de respuesta | `5s` |
 | `RATE_LIMIT_*` | Límite de uso (general/auth/ventana) | 120 / 10 / 60 s |

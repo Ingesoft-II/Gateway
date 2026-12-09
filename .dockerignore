@@ -1,0 +1,30 @@
+# Todo lo que no hace falta en el contexto de construcción de la imagen.
+.git
+.gitignore
+.github
+.idea
+*.iml
+.vscode
+.settings
+.classpath
+.project
+bin/
+target/
+
+# Secretos y archivos locales (01 §8: .env nunca se versiona ni se copia).
+.env
+.env/*
+*.pem
+
+# Estado del despliegue Docker (se monta en runtime, no en la imagen).
+env.properties
+
+# Documentación y contratos: no participan en el build.
+docs/
+contracts/
+*.md
+!README.md
+
+# SO
+Thumbs.db
+.DS_Store

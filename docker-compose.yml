@@ -1,0 +1,30 @@
+# Despliegue Docker del API Gateway (Killer Protocol).
+#
+# Uso local (construye la imagen desde el código):
+#   docker compose up -d --build
+#
+# Variables de estado: archivo `env.properties` en la raíz del repo. 
+# La plantilla está en `env.properties.example`.
+#
+# Red: el gateway se une a `accounts-microservice_default` (la red del
+# compose de Cuentas) para resolver `cuentas` por nombre. Crea la red si
+# no existe antes del `up`:
+#   docker network create accounts-microservice_default
+#   docker compose up -d --build
+services:
+  gateway:
+    image: ${GATEWAY_IMAGE:-gateway-local:${GATEWAY_VERSION:-${IMAGE_TAG:-0.0.1}}}
+    build: .
+    container_name: gateway
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./env.properties:/app/env.properties:ro
+    networks:
+      - accounts
+    restart: unless-stopped
+
+networks:
+  accounts:
+    name: accounts-microservice_default
+    external: true

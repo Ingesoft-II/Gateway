@@ -3,6 +3,9 @@
 .env/*
 *.pem
 
+# Estado del despliegue Docker (perfil compose)
+env.properties
+
 # Maven
 target/
 release.properties
