@@ -28,3 +28,12 @@ bin/
 # SO
 Thumbs.db
 .DS_Store
+
+# Fugas del smoke test local (.github/workflows/tests.yml)
+.smoke.pid
+arranque.log
+http.log
+headers.txt
+smoke-out.log
+smoke-err.log
+jwks-mock/

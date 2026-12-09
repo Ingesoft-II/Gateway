@@ -88,3 +88,26 @@ La imagen se publica en `ghcr.io/ingesoft-ii/gateway` con el flujo
 | `GATEWAY_TIMEOUT` | Tiempo máximo de respuesta | `5s` |
 | `RATE_LIMIT_*` | Límite de uso (general/auth/ventana) | 120 / 10 / 60 s |
 | `SERVER_PORT` | Puerto del Gateway | `8079` |
+
+## CI: pruebas automáticas en cada PR
+
+El flujo [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre en
+cada pull request hacia `main` (y también en push a `main` y a mano con
+`workflow_dispatch`):
+
+| Job | Qué hace |
+|---|---|
+| `test` | `./mvnw verify` sobre la suite JUnit; sube los reportes de Surefire como artefacto y publica el resumen en el check del PR. |
+| `smoke-test` | Empaqueta el JAR y arranca el Gateway real contra un JWKS efímero ([`JwksMockServer`](src/test/java/com/killerprotocol/gateway/support/JwksMockServer.java), lanzado por [`SmokeTestMain`](src/test/java/com/killerprotocol/gateway/support/SmokeTestMain.java)). Comprueba `/actuator/health` (200), la lista blanca (404 en `/api/v1/players/1`, `/internal/admin`, `/actuator/env`) y que se devuelva `X-Request-Id`. |
+| `resultado` | Puerta agregada: úsala como *required check* en las branch protection rules de `main`. |
+
+No hace falta ningún secreto ni servicio externo: las claves RSA y los JWKS se
+generan en memoria. Para correr lo mismo en local:
+
+```bash
+./mvnw verify                                     # suite completa
+./mvnw -DskipTests package                        # genera el JAR
+./mvnw -DskipTests dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test
+java -cp "target/classes:target/test-classes:$(cat target/cp.txt)" \
+     com.killerprotocol.gateway.support.SmokeTestMain target/gateway-0.0.1-SNAPSHOT.jar 8179
+```
