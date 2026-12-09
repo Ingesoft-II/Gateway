@@ -78,6 +78,8 @@ spring:
                     fallbackUri: forward:/fallback
 
 gateway:
+  cors:
+    origenes: ${CORS_ORIGINS:http://localhost:5173}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     solicitudes-general: ${RATE_LIMIT_GENERAL:120}
@@ -114,7 +116,7 @@ gateway:
       - /actuator/**
 
 server:
-  port: 8079
+  port: ${SERVER_PORT:8079}
 
 management:
   endpoints:

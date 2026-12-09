@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -40,6 +41,10 @@ public class BlockInternalFilter implements WebFilter {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        if (esPreFlight(exchange)) {
+            return chain.filter(exchange);
+        }
+
         String ruta = normalizarRuta(rutaCruda(exchange));
 
         if (rutaBloqueada(ruta)) {
@@ -48,6 +53,15 @@ public class BlockInternalFilter implements WebFilter {
             return ProblemErrorHandler.escribir(exchange, HttpStatus.NOT_FOUND);
         }
         return chain.filter(exchange);
+    }
+
+    private static boolean esPreFlight(ServerWebExchange exchange) {
+        HttpMethod metodo = exchange.getRequest().getMethod();
+        if (metodo != HttpMethod.OPTIONS) {
+            return false;
+        }
+        return exchange.getRequest().getHeaders().getOrigin() != null
+                && exchange.getRequest().getHeaders().getFirst("Access-Control-Request-Method") != null;
     }
 
     private boolean rutaBloqueada(String ruta) {

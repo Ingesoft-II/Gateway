@@ -9,16 +9,27 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.ServerAuthenticationEntryPoint;
+import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import reactor.core.publisher.Mono;
+
+import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 @EnableWebFluxSecurity
@@ -36,17 +47,25 @@ public class SecurityConfig {
     @Value("${JWKS_URI:http://localhost:8081/.well-known/jwks.json}")
     private String jwksUri;
 
+    @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:killer-cuentas}")
+    private String issuerUri;
+
+    @Value("${spring.security.oauth2.resourceserver.jwt.audiences:killer-api}")
+    private String audiences;
+
     @Bean
     public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http,
                                                          RateLimitProperties rateLimit,
                                                          CubetasTokens cubetas,
-                                                         RutasBlancasProperties rutasBlancas) {
+                                                         RutasBlancasProperties rutasBlancas,
+                                                         CorsConfigurationSource corsConfigurationSource) {
         http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
-                .cors(Customizer.withDefaults())
+                .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(problemAuthenticationEntryPoint()))
                 .authorizeExchange(exchange -> exchange
+                        .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers(RUTAS_PUBLICAS).permitAll()
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
@@ -62,7 +81,39 @@ public class SecurityConfig {
 
     @Bean
     public ReactiveJwtDecoder jwtDecoder() {
-        return NimbusReactiveJwtDecoder.withJwkSetUri(jwksUri).build();
+        NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwksUri).build();
+
+        JwtIssuerValidator issuerValidator = new JwtIssuerValidator(issuerUri);
+        JwtAudienceValidator audienceValidator = new JwtAudienceValidator(audiences);
+
+        OAuth2TokenValidator<Jwt> combinedValidator = new DelegatingOAuth2TokenValidator(
+                JwtValidators.createDefault(),
+                issuerValidator,
+                audienceValidator
+        );
+
+        decoder.setJwtValidator(combinedValidator);
+        return decoder;
+    }
+
+    private static class DelegatingOAuth2TokenValidator implements OAuth2TokenValidator<Jwt> {
+        private final List<OAuth2TokenValidator<Jwt>> validators;
+
+        DelegatingOAuth2TokenValidator(OAuth2TokenValidator<Jwt>... validators) {
+            this.validators = Arrays.asList(validators);
+        }
+
+        @Override
+        public OAuth2TokenValidatorResult validate(Jwt token) {
+            OAuth2TokenValidatorResult result = OAuth2TokenValidatorResult.success();
+            for (OAuth2TokenValidator<Jwt> validator : validators) {
+                OAuth2TokenValidatorResult validationResult = validator.validate(token);
+                if (!validationResult.getErrors().isEmpty()) {
+                    return validationResult;
+                }
+            }
+            return result;
+        }
     }
 
     private ServerAuthenticationEntryPoint problemAuthenticationEntryPoint() {
