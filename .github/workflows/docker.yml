@@ -12,6 +12,7 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  COMPOSE_IMAGE: ghcr.io/ingesoft-ii/gateway
 
 jobs:
   build-and-push:
@@ -19,6 +20,30 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Configurar JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+          cache: maven
+
+      - name: Leer la versión del proyecto
+        id: pom
+        continue-on-error: true
+        run: |
+          chmod +x mvnw
+          version=$(./mvnw -B -ntp -q -Dexpression=project.version -DforceStdout help:evaluate | tail -n 1)
+          case "$version" in
+            ''|*[!A-Za-z0-9._-]*)
+              echo "No se pudo leer la versión del pom; se omite la etiqueta." >&2
+              echo "version=" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              echo "Versión del pom: $version"
+              ;;
+          esac
 
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -34,11 +59,16 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+            ${{ env.COMPOSE_IMAGE }}
           tags: |
             type=sha,prefix=sha-,format=short
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
+            # Etiqueta con la versión del pom.xml, la que consume el compose.
+            # Si la lectura de la versión falló, el valor vacío se ignora.
+            type=raw,value=${{ steps.pom.outputs.version }},enable=${{ steps.pom.outputs.version != '' }}
 
       - name: Construir y publicar
         uses: docker/build-push-action@v6

@@ -1,28 +1,50 @@
 # Despliegue Docker del API Gateway (Killer Protocol).
 #
-# Uso local (construye la imagen desde el código):
-#   docker compose up -d --build
+# Por defecto el servicio consume la imagen publicada en GHCR por el flujo
+# .github/workflows/docker.yml: `docker compose up -d` sin --build descarga la
+# etiqueta correspondiente y no compila nada en el host. 
 #
-# Variables de estado: archivo `env.properties` en la raíz del repo. 
-# La plantilla está en `env.properties.example`.
+# Cadena de valores por defecto:
+#   GATEWAY_IMAGE  -> imagen completa
+#   GATEWAY_VERSION-> sólo la etiqueta
+#   0.0.1-SNAPSHOT -> versión declarada en pom.xml.
 #
-# Red: el gateway se une a `accounts-microservice_default` (la red del
-# compose de Cuentas) para resolver `cuentas` por nombre. Crea la red si
-# no existe antes del `up`:
+# Uso:
+#   # 1. Secretos del despliegue (plantilla en env.properties.example).
+#   copy env.properties.example env.properties      # Windows
+#   # cp env.properties.example env.properties      # Linux/macOS
+#
+#   # 2. Red compartida con Cuentas (solo la primera vez).
 #   docker network create accounts-microservice_default
-#   docker compose up -d --build
+#
+#   # 3. Desplegar la imagen versionada.
+#   docker compose pull && docker compose up -d
+#
+# Desplegar una versión o imagen puntual sin editar este archivo:
+#   GATEWAY_VERSION=1.2.3 docker compose pull && docker compose up -d
+#   GATEWAY_IMAGE=ghcr.io/ingesoft-ii/gateway:sha-ab12cd3 docker compose up -d
+#
 services:
   gateway:
-    image: ${GATEWAY_IMAGE:-gateway-local:${GATEWAY_VERSION:-${IMAGE_TAG:-0.0.1}}}
-    build: .
+    image: ${GATEWAY_IMAGE:-ghcr.io/ingesoft-ii/gateway:${GATEWAY_VERSION:-0.0.1-SNAPSHOT}}
+
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: gateway
     ports:
-      - "8080:8080"
+      - "${GATEWAY_HOST_PORT:-8079}:8079"
     volumes:
       - ./env.properties:/app/env.properties:ro
     networks:
       - accounts
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8079/actuator/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
 
 networks:
   accounts:
