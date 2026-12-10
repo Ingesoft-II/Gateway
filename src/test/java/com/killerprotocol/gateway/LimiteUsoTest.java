@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-                "gateway.rate-limit.solicitudes-general=120",
+                "gateway.rate-limit.solicitudes-general=5",
                 "gateway.rate-limit.solicitudes-auth=10"
         })
 @AutoConfigureWebTestClient
@@ -131,7 +131,7 @@ class LimiteUsoTest {
         String tokenIntacto = MockJwt.jwt(rsaKey, "p-intacto", List.of("PLAYER"));
 
         int aceptadas = 0;
-        for (int i = 0; i < 120; i++) {
+        for (int i = 0; i < 5; i++) {
             int estado = webTestClient.get().uri("/api/v1/progress/me")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAgotado)
                     .exchange()
@@ -142,7 +142,7 @@ class LimiteUsoTest {
                 aceptadas++;
             }
         }
-        assertThat(aceptadas).isEqualTo(120);
+        assertThat(aceptadas).isEqualTo(5);
 
         webTestClient.get().uri("/api/v1/progress/me")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAgotado)
@@ -163,7 +163,7 @@ class LimiteUsoTest {
     void limiteGeneralSeAplicaPorJugadorNoPorHeaderDelCliente() {
         String token = MockJwt.jwt(rsaKey, "p-unico", List.of("PLAYER"));
 
-        for (int i = 0; i < 120; i++) {
+        for (int i = 0; i < 5; i++) {
             webTestClient.get().uri("/api/v1/progress/me")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                     .header("X-Player-Id", "p-otro-" + i)
