@@ -1,0 +1,217 @@
+# =============================================================================
+# Gateway · Killer Protocol
+# Testing automatizado de los Pull Requests.
+#
+# `concurrency` cancela la ejecución anterior cuando el PR se actualiza,
+# ahorrando minutos de runner.
+#
+# Jobs:
+#   1) test       -> compila y ejecuta la suite con ./mvnw verify (Surefire),
+#                    publica los reportes JUnit como artefacto.
+#   2) smoke-test -> empaquetado del JAR, levanta un JWKS mock en Java
+#                    (JwksMockServer) y comprueba el arranque real del binario:
+#                    /actuator/health, lista blanca, /internal/** y X-Request-Id.
+#   3) resultado  -> job "puerta" único para usar como required check en las
+#                    branch protection rules de main.
+#
+# Los tests no dependen de servicios externos ni de secretos: usan MockWebServer
+# y JwksMockServer con claves RSA generadas en memoria (ver MockJwt).
+# =============================================================================
+
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "21"
+
+jobs:
+  test:
+    name: Tests (JUnit / Maven)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      - name: Dar ejecución a mvnw
+        run: chmod +x mvnw
+
+      - name: Compilar y ejecutar la suite de pruebas
+        run: ./mvnw -B -ntp verify
+
+      - name: Subir reportes de pruebas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-de-pruebas
+          path: |
+            target/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publicar resumen de pruebas en el check del PR
+        if: always()
+        uses: dorny/test-reporter@v2
+        with:
+          name: Resultados JUnit
+          path: target/surefire-reports/*.xml
+          reporter: java-junit
+          fail-on-error: false
+
+  smoke-test:
+    name: Smoke test (JAR empaquetado)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      - name: Compilar las clases de apoyo del smoke test
+        run: chmod +x mvnw && ./mvnw -B -ntp test-compile -DskipTests
+
+      - name: Leer la versión del proyecto
+        id: version
+        run: |
+          version=$(./mvnw -B -ntp -q -Dexpression=project.version -DforceStdout help:evaluate)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Versión del proyecto: $version"
+
+      - name: Empaquetar la aplicación
+        run: ./mvnw -B -ntp -DskipTests package
+
+      - name: Resolver el classpath de las dependencias
+        run: ./mvnw -B -ntp dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test -q
+
+      - name: Levantar el Gateway y verificar los endpoints
+        env:
+          PUERTO: 8179
+          GATEWAY_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          JAR="target/gateway-${GATEWAY_VERSION}.jar"
+          BASE="http://localhost:${PUERTO}"
+
+          if [ ! -f "$JAR" ]; then
+            echo "No se encontró $JAR" >&2
+            ls -1 target/*.jar >&2 || true
+            exit 1
+          fi
+
+          apagar() {
+            if [ -n "${PID_JWKS:-}" ]; then kill "$PID_JWKS" 2>/dev/null || true; fi
+            if [ -n "${PID_GW:-}" ]; then kill "$PID_GW" 2>/dev/null || true; fi
+          }
+          trap apagar EXIT
+
+          # SmokeTestMain genera una clave RSA efímera, publica su JWKS y
+          # arranca el Gateway empaquetado esperando a /actuator/health.
+          java -cp "target/classes:target/test-classes:$(cat target/cp.txt)" \
+            com.killerprotocol.gateway.support.SmokeTestMain "$JAR" "$PUERTO" \
+            > arranque.log 2>&1 &
+          PID_GW=$!
+
+          for i in $(seq 1 60); do
+            if curl -fsS "${BASE}/actuator/health" > /dev/null 2>&1; then
+              echo "Gateway arriba tras ${i} intentos."
+              break
+            fi
+            if ! kill -0 "$PID_GW" 2>/dev/null; then
+              echo "El Gateway terminó antes de estar listo:" >&2
+              tail -n 100 arranque.log >&2
+              exit 1
+            fi
+            sleep 2
+            if [ "$i" -eq 60 ]; then
+              echo "El Gateway no respondió en 120 s:" >&2
+              tail -n 100 arranque.log >&2
+              exit 1
+            fi
+          done
+
+          echo "--- /actuator/health (espera 200) ---"
+          curl -fsS "${BASE}/actuator/health"
+          echo
+
+          comprobar_codigo() {
+            ruta=$1
+            esperado=$2
+            obtenido=$(curl -s -o /dev/null -w '%{http_code}' "${BASE}${ruta}")
+            if [ "$obtenido" != "$esperado" ]; then
+              echo "FAIL ${ruta}: se esperaba ${esperado} y se recibió ${obtenido}" >&2
+              exit 1
+            fi
+            echo "OK ${ruta} -> ${obtenido}"
+          }
+
+          echo "--- Lista blanca estricta ---"
+          comprobar_codigo "/api/v1/players/1" 404
+          comprobar_codigo "/internal/admin" 404
+          comprobar_codigo "/actuator/env" 404
+          comprobar_codigo "/api/v1/desconocida" 404
+
+          echo "--- Propagación de X-Request-Id ---"
+          curl -fsS -D headers.txt "${BASE}/actuator/health" > /dev/null
+          if ! grep -qi '^x-request-id:' headers.txt; then
+            echo "No se devolvió el header X-Request-Id" >&2
+            exit 1
+          fi
+          grep -i '^x-request-id:' headers.txt
+
+          echo "Smoke test superado."
+
+      - name: Subir logs si algo falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-smoke-test
+          path: |
+            arranque.log
+            headers.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  resultado:
+    name: Resultado del pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [test, smoke-test]
+    if: always()
+
+    steps:
+      - name: Evaluar el estado de los jobs
+        run: |
+          if [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.smoke-test.result }}" != "success" ]; then
+            echo "El pipeline falló: tests=${{ needs.test.result }}, smoke-test=${{ needs.smoke-test.result }}"
+            exit 1
+          fi
+          echo "Todas las pruebas pasaron."

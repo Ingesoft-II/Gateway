@@ -1,0 +1,39 @@
+# Secretos
+.env
+.env/*
+*.pem
+
+# Estado del despliegue Docker (perfil compose)
+env.properties
+
+# Maven
+target/
+release.properties
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+bin/
+
+# SO
+Thumbs.db
+.DS_Store
+
+# Fugas del smoke test local (.github/workflows/tests.yml)
+.smoke.pid
+arranque.log
+http.log
+headers.txt
+smoke-out.log
+smoke-err.log
+jwks-mock/

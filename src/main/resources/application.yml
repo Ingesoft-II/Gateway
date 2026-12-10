@@ -1,0 +1,132 @@
+spring:
+  application:
+    name: gateway
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          issuer-uri: killer-cuentas
+          audiences: killer-api
+          jws-algorithms: RS256
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: cuentas-auth-publico
+              uri: ${CUENTAS_URI:http://localhost:8081}
+              predicates:
+                - Method=POST
+                - Path=/api/v1/auth/google,/api/v1/auth/2fa/verify,/api/v1/auth/refresh
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: cuentas-auth
+                    fallbackUri: forward:/fallback
+
+            - id: cuentas-autenticado
+              uri: ${CUENTAS_URI:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/auth/logout,/api/v1/accounts/**,/api/v1/social/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: cuentas-autenticado
+                    fallbackUri: forward:/fallback
+
+            - id: matchmaking
+              uri: ${MATCHMAKING_URI:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/matchmaking/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: matchmaking
+                    fallbackUri: forward:/fallback
+
+            - id: progreso
+              uri: ${PROGRESO_URI:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/progress/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: progreso
+                    fallbackUri: forward:/fallback
+
+            - id: tienda
+              uri: ${TIENDA_URI:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/shop/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: tienda
+                    fallbackUri: forward:/fallback
+
+            - id: moderacion
+              uri: ${MODERACION_URI:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/moderation/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: moderacion
+                    fallbackUri: forward:/fallback
+
+gateway:
+  cors:
+    origenes: ${CORS_ORIGINS:http://localhost:5173}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    solicitudes-general: ${RATE_LIMIT_GENERAL:120}
+    solicitudes-auth: ${RATE_LIMIT_AUTH:10}
+    ventana-segundos: ${RATE_LIMIT_WINDOW_SEC:60}
+    rutas-cerradas:
+      - /api/v1/auth/**
+    max-claves: ${RATE_LIMIT_MAX_KEYS:10000}
+    limpiar-cada-segundos: 600
+  resiliencia:
+    timeout: ${GATEWAY_TIMEOUT:5s}
+  whitelist:
+    rutas:
+      - /api/v1/auth/google
+      - /api/v1/auth/2fa/verify
+      - /api/v1/auth/refresh
+      - /api/v1/auth/logout
+      - /api/v1/accounts/**
+      - /api/v1/social/**
+      - /api/v1/matchmaking/**
+      - /api/v1/progress/**
+      - /api/v1/shop/**
+      - /api/v1/moderation/**
+      - /actuator/health
+    bloqueadas:
+      - /internal/**
+      - /api/v1/players/**
+      - /api/v1/servers/**
+      - /api/v1/anticheat/**
+      - /api/v1/sim/**
+      - /.well-known/**
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /actuator/**
+
+server:
+  port: ${SERVER_PORT:8079}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: INFO
