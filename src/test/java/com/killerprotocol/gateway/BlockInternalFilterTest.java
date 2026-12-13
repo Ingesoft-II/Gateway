@@ -140,12 +140,19 @@ class BlockInternalFilterTest {
     void detallesDeUrlNoSorteanLaListaBlanca() {
         espera404("/API/V1/PLAYERS/P-1/RATING");
         espera404("//api//v1//players//p-1//rating//");
-        espera404("/api/v1/players/p-1/rating;x=1");
-        espera404("/api/v1/progress/../players/p-1/rating");
-        espera404("/api/v1/./players/p-1/rating");
+        espera404("/api/v1/players/p-1/rating?x=1");
         espera404("/api/v1/progressx/me");
         espera404("/actuator/healthx");
         espera404("/actuator");
+    }
+
+    @Test
+    void requestTargetConDetallesDeUrlNoLlegaAlDestino() {
+        ultimaPeticionProgreso.set(null);
+
+        espera400SinLlegarAlDestino("/api/v1/players/p-1/rating;x=1");
+        espera400SinLlegarAlDestino("/api/v1/progress/../players/p-1/rating");
+        espera400SinLlegarAlDestino("/api/v1/./players/p-1/rating");
     }
 
     private void espera404(String uri) {
@@ -154,5 +161,15 @@ class BlockInternalFilterTest {
                 .expectStatus().isNotFound()
                 .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
                 .expectBody().jsonPath("$.status").isEqualTo(404);
+    }
+
+    private void espera400SinLlegarAlDestino(String uri) {
+        webTestClient.get().uri(uri)
+                .exchange()
+                .expectStatus().isBadRequest();
+
+        assertThat(ultimaPeticionProgreso.get())
+                .as("La petición con detalles de url no debe alcanzar al destino")
+                .isNull();
     }
 }
