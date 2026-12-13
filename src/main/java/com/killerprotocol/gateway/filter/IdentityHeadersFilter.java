@@ -32,7 +32,7 @@ public class IdentityHeadersFilter implements WebFilter {
                 .map(SecurityContext::getAuthentication)
                 .filter(auth -> auth instanceof JwtAuthenticationToken)
                 .cast(JwtAuthenticationToken.class)
-                .flatMap(jwtAuth -> {
+                .map(jwtAuth -> {
                     String playerId = jwtAuth.getToken().getSubject();
                     List<String> roles = extraerRoles(jwtAuth);
 
@@ -40,11 +40,10 @@ public class IdentityHeadersFilter implements WebFilter {
                     if (!roles.isEmpty()) {
                         request.header(HEADER_PLAYER_ROLES, String.join(",", roles));
                     }
-                    return chain.filter(exchangeBuilder.request(request.build()).build());
+                    return Boolean.TRUE;
                 })
-                .switchIfEmpty(Mono.defer(() -> {
-                    return chain.filter(exchangeBuilder.request(request.build()).build());
-                }));
+                .defaultIfEmpty(Boolean.FALSE)
+                .flatMap(hayJwt -> chain.filter(exchangeBuilder.request(request.build()).build()));
     }
 
     private static void eliminarHeadersSensibles(ServerHttpRequest.Builder request) {

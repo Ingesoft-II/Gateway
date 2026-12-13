@@ -35,7 +35,8 @@ public class ProblemErrorHandler implements ErrorWebExceptionHandler {
 
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
-        return escribir(exchange, resolveStatus(ex));
+        HttpStatus status = resolveStatus(ex);
+        return escribir(exchange, status);
     }
 
     public static Mono<Void> escribir(ServerWebExchange exchange, HttpStatus status) {
