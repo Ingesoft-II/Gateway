@@ -36,6 +36,8 @@ services:
       - "${GATEWAY_HOST_PORT:-8079}:8079"
     volumes:
       - ./env.properties:/app/env.properties:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - accounts
     restart: unless-stopped

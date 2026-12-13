@@ -1,6 +1,7 @@
 package com.killerprotocol.gateway.config;
 
 import com.killerprotocol.gateway.error.ProblemErrorHandler;
+import com.killerprotocol.gateway.filter.BlockInternalFilter;
 import com.killerprotocol.gateway.filter.CubetasTokens;
 import com.killerprotocol.gateway.filter.IdentityHeadersFilter;
 import com.killerprotocol.gateway.filter.LimiteRutas;
@@ -26,7 +27,6 @@ import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.ServerAuthenticationEntryPoint;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
-import reactor.core.publisher.Mono;
 
 import java.util.Arrays;
 import java.util.List;
@@ -63,7 +63,8 @@ public class SecurityConfig {
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .exceptionHandling(handling -> handling
-                        .authenticationEntryPoint(problemAuthenticationEntryPoint()))
+                        .authenticationEntryPoint(problemAuthenticationEntryPoint())
+                        .accessDeniedHandler(problemAccessDeniedHandler()))
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers(RUTAS_PUBLICAS).permitAll()
@@ -71,6 +72,8 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .authenticationEntryPoint(problemAuthenticationEntryPoint())
                         .jwt(Customizer.withDefaults()))
+                .addFilterBefore(new BlockInternalFilter(rutasBlancas),
+                        SecurityWebFiltersOrder.AUTHENTICATION)
                 .addFilterAfter(new IdentityHeadersFilter(),
                         SecurityWebFiltersOrder.AUTHORIZATION)
                 .addFilterAfter(new RateLimitFilter(rateLimit, cubetas,
@@ -117,8 +120,10 @@ public class SecurityConfig {
     }
 
     private ServerAuthenticationEntryPoint problemAuthenticationEntryPoint() {
-        return (exchange, authException) ->
-                ProblemErrorHandler.escribir(exchange, HttpStatus.UNAUTHORIZED)
-                        .onErrorResume(error -> Mono.error(authException));
+        return (exchange, authException) -> ProblemErrorHandler.escribir(exchange, HttpStatus.UNAUTHORIZED);
+    }
+
+    private org.springframework.security.web.server.authorization.ServerAccessDeniedHandler problemAccessDeniedHandler() {
+        return (exchange, deniedException) -> ProblemErrorHandler.escribir(exchange, HttpStatus.FORBIDDEN);
     }
 }
